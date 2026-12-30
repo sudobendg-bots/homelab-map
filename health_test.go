@@ -167,14 +167,17 @@ func TestAgentStates(t *testing.T) {
 		log  []entry
 		want State
 	}{
-		"connected":                  {[]entry{event(late, "connected", "gardener")}, Up},
-		"disconnected":               {[]entry{event(late, "disconnected", "gardener")}, Down},
-		"came back":                  {[]entry{event(late, "connected", "gardener"), event(early, "disconnected", "gardener")}, Up},
-		"went away":                  {[]entry{event(early, "connected", "gardener"), event(late, "disconnected", "gardener")}, Down},
-		"never seen":                 {nil, Unknown},
-		"only another agent":         {[]entry{event(late, "connected", "librarian")}, Unknown},
-		"a message that mentions it": {[]entry{{late, "agent-hub", `{"kind":"message","from":"gardener","text":"\"kind\":\"disconnected\""}`}, event(early, "connected", "gardener")}, Up},
-		"a line that isn't JSON":     {[]entry{{late, "agent-hub", `gardener disconnected`}}, Unknown},
+		"connected":                    {[]entry{event(late, "connected", "gardener")}, Up},
+		"disconnected":                 {[]entry{event(late, "disconnected", "gardener")}, Down},
+		"came back":                    {[]entry{event(late, "connected", "gardener"), event(early, "disconnected", "gardener")}, Up},
+		"went away":                    {[]entry{event(early, "connected", "gardener"), event(late, "disconnected", "gardener")}, Down},
+		"never seen":                   {nil, Unknown},
+		"gone since the hub restarted": {[]entry{event(early, "connected", "gardener"), {late, "agent-hub", "agent-hub listening on :8790"}}, Down},
+		"back since the hub restarted": {[]entry{{early, "agent-hub", "agent-hub listening on :8790"}, event(late, "connected", "gardener")}, Up},
+		"a message about listening":    {[]entry{event(early, "connected", "gardener"), {late, "agent-hub", `{"kind":"message","from":"librarian","text":"x listening on y"}`}}, Up},
+		"only another agent":           {[]entry{event(late, "connected", "librarian")}, Unknown},
+		"a message that mentions it":   {[]entry{{late, "agent-hub", `{"kind":"message","from":"gardener","text":"\"kind\":\"disconnected\""}`}, event(early, "connected", "gardener")}, Up},
+		"a line that isn't JSON":       {[]entry{{late, "agent-hub", `gardener disconnected`}}, Unknown},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newChecker(nodeWith(t, "checks: [{agent: gardener}]"))
@@ -346,5 +349,25 @@ func TestChecksAtOnceAreBounded(t *testing.T) {
 	}
 	if n := most.Load(); n < 2 || n > 8 {
 		t.Errorf("%d checks ran at once, want several but at most 8", n)
+	}
+}
+
+// A name server that never answers says nothing about the things it names.
+func TestSilentNameServer(t *testing.T) {
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	before := net.DefaultResolver
+	defer func() { net.DefaultResolver = before }()
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "udp", silent.LocalAddr().String())
+	}}
+	for _, check := range []string{"http: http://photos.example/", "http: https://photos.example/", "tcp: photos.example:80"} {
+		c := newChecker(nodeWith(t, "checks: [{"+check+"}]"))
+		if got := health(t, c).States["it"]; got.State != Unknown {
+			t.Errorf("%s: got %+v, want unknown", check, got)
+		}
 	}
 }

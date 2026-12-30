@@ -53,7 +53,6 @@ func newHandler(checker *Checker) http.Handler {
 		defer cancel()
 		select {
 		case logSlots <- struct{}{}:
-			defer func() { <-logSlots }()
 		case <-ctx.Done():
 			writeError(w, http.StatusServiceUnavailable, "too many people are reading logs, try again")
 			return
@@ -63,6 +62,7 @@ func newHandler(checker *Checker) http.Handler {
 			names[i] = container.Name
 		}
 		lines, err := checker.Loki.containerLogs(ctx, node.On, names)
+		<-logSlots // Before answering, so a slow reader can't keep others waiting.
 		if err != nil {
 			log.Printf("logs for %s: %v", node.ID, err)
 			writeError(w, http.StatusBadGateway, "Loki: "+explain(err))

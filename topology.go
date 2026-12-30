@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -98,6 +100,9 @@ func loadMap(topologyFile, factsFile string) (*Map, error) {
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&m); err != nil {
 		return nil, fmt.Errorf("%s: %w", topologyFile, err)
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("%s: there's more after a --- line, which would be ignored", topologyFile)
 	}
 	found := m.validate()
 
@@ -220,7 +225,7 @@ func (c Check) validate() error {
 		return fmt.Errorf("%q isn't an http or https address", c.HTTP)
 	}
 	if address := c.TCP + c.Reach; address != "" {
-		if _, _, err := net.SplitHostPort(address); err != nil {
+		if _, port, err := net.SplitHostPort(address); err != nil || !isPort(port) {
 			return fmt.Errorf("%q isn't host:port", address)
 		}
 	}
@@ -229,7 +234,13 @@ func (c Check) validate() error {
 
 func isWebURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" &&
+		(u.Port() == "" || isPort(u.Port()))
+}
+
+func isPort(s string) bool {
+	n, err := strconv.ParseUint(s, 10, 16)
+	return err == nil && n > 0
 }
 
 // addFacts fills in the containers that nodes claim, and gives every other

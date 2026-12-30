@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"sync"
@@ -159,13 +161,16 @@ func overall(results []Result) State {
 	return Unknown
 }
 
-// evidence is what Prometheus said at the start of a round, by host and name.
+// evidence is what's fetched once at the start of a round: from Prometheus,
+// by host and name, and when the agent hub last started, from Loki.
 type evidence struct {
 	containers, units       map[string]map[string]bool
 	containersErr, unitsErr error
+	hubStarted              int64
+	hubErr                  error
 }
 
-// gather asks Prometheus once for the whole round, not once per check.
+// gather asks once for the whole round, not once per check.
 func (c *Checker) gather(ctx context.Context) evidence {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
@@ -173,6 +178,7 @@ func (c *Checker) gather(ctx context.Context) evidence {
 	var wg sync.WaitGroup
 	wg.Go(func() { e.containers, e.containersErr = c.Prom.containers(ctx) })
 	wg.Go(func() { e.units, e.unitsErr = c.Prom.units(ctx) })
+	wg.Go(func() { e.hubStarted, e.hubErr = c.Loki.hubStarted(ctx, c.Hub) })
 	wg.Wait()
 	return e
 }
@@ -189,7 +195,7 @@ func (c *Checker) run(ctx context.Context, j job, e evidence) Result {
 		state, detail = e.unit(j.host, j.check.Unit)
 	case j.check.Agent != "":
 		what = "agent " + j.check.Agent
-		state, detail = c.checkAgent(ctx, j.check.Agent)
+		state, detail = c.checkAgent(ctx, j.check.Agent, e)
 	case j.check.HTTP != "":
 		what = "http " + j.check.HTTP
 		state, detail = checkHTTP(ctx, j.check)
@@ -229,9 +235,9 @@ func (e evidence) unit(host, name string) (State, string) {
 	return Down, "not active"
 }
 
-func (c *Checker) checkAgent(ctx context.Context, agent string) (State, string) {
-	connected, known, err := c.Loki.agentConnected(ctx, c.Hub, agent)
-	switch {
+func (c *Checker) checkAgent(ctx context.Context, agent string, e evidence) (State, string) {
+	connected, known, err := c.Loki.agentConnected(ctx, c.Hub, agent, e.hubStarted)
+	switch err := cmp.Or(e.hubErr, err); {
 	case err != nil:
 		return Unknown, "Loki: " + explain(err)
 	case !known:
@@ -249,6 +255,9 @@ func checkClient(insecure bool) *http.Client {
 			DisableKeepAlives:      true,
 			MaxResponseHeaderBytes: 64 << 10,
 			TLSClientConfig:        &tls.Config{InsecureSkipVerify: insecure},
+			// Go carries on with a handshake after its request has given up, so a
+			// server that never answers one would leak a connection every round.
+			TLSHandshakeTimeout: 5 * time.Second,
 		},
 		// A redirect is an answer in itself, and following it could end up
 		// checking some other service.
@@ -263,12 +272,22 @@ func checkHTTP(ctx context.Context, check Check) (State, string) {
 	if check.Insecure {
 		client = insecureClient
 	}
+	// A timeout looks the same whether the name server or the target was
+	// silent, so keep track of which one it was waiting for.
+	var lookingUp atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		DNSStart: func(httptrace.DNSStartInfo) { lookingUp.Store(true) },
+		DNSDone:  func(httptrace.DNSDoneInfo) { lookingUp.Store(false) },
+	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, check.HTTP, nil)
 	if err != nil {
 		return Unknown, err.Error()
 	}
 	req.Header.Set("User-Agent", "homelab-map")
 	res, err := client.Do(req)
+	if err != nil && ctx.Err() != nil && lookingUp.Load() {
+		return Unknown, "couldn't look up " + req.URL.Hostname()
+	}
 	if err != nil {
 		return blame(err), explain(err)
 	}

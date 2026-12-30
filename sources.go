@@ -157,9 +157,24 @@ func (l Loki) containerLogs(ctx context.Context, host string, names []string) ([
 	return l.newest(ctx, logql, 100)
 }
 
+// hubStarted says when the hub last started, in nanoseconds, or 0 if its log
+// doesn't say.
+func (l Loki) hubStarted(ctx context.Context, hub string) (int64, error) {
+	logql := fmt.Sprintf("{container=%s,%s} |~ `^\\S+ listening on `", strconv.Quote(hub), oneCollector)
+	lines, err := l.newest(ctx, logql, 1)
+	for _, line := range slices.Backward(lines) {
+		// A message between agents can say this too, but its line is JSON.
+		if !strings.HasPrefix(line.Text, "{") && strings.Contains(line.Text, " listening on ") {
+			return line.nanoseconds, nil
+		}
+	}
+	return 0, err
+}
+
 // agentConnected reads the agent's newest connected or disconnected event from
-// the hub's log. known is false when there is none.
-func (l Loki) agentConnected(ctx context.Context, hub, agent string) (connected, known bool, err error) {
+// the hub's log. known is false when there is none. A hub that stops doesn't
+// log its agents leaving, so nobody from before hubStarted is still connected.
+func (l Loki) agentConnected(ctx context.Context, hub, agent string, hubStarted int64) (connected, known bool, err error) {
 	// The first filter is cheap and spares Loki from parsing every line. The
 	// parsed fields decide, as a message between agents could contain anything.
 	logql := fmt.Sprintf(`{container=%s,%s} |= "connected" | json event_kind="kind", event_from="from" | event_kind=~"connected|disconnected" | event_from=%s`,
@@ -175,7 +190,7 @@ func (l Loki) agentConnected(ctx context.Context, hub, agent string) (connected,
 		}
 		switch event.Kind {
 		case "connected":
-			return true, true, nil
+			return line.nanoseconds >= hubStarted, true, nil
 		case "disconnected":
 			return false, true, nil
 		}
