@@ -75,10 +75,13 @@ function arrive() {
     boxOf(at)?.focus({ preventScroll: true })
     boxOf(at)?.closest('.place').scrollIntoView({ block: 'start' })
   } else if (selected && selected !== before.selected) {
+    document.getElementById('side').scrollTop = 0 // or it opens as far down as the last one was
     document.getElementById('panel-title')?.focus({ preventScroll: true })
     boxOf(selected)?.scrollIntoView({ block: 'nearest' })
   } else if (!selected && before.selected) {
-    boxOf(before.selected)?.focus({ preventScroll: true })
+    // An outside thing's box can go when the panel does.
+    const back = boxOf(before.selected) || document.querySelector('.levels [aria-pressed=true]')
+    back?.focus({ preventScroll: true })
   }
 }
 
@@ -265,6 +268,7 @@ function nameLink(thing) {
 
 function headline() {
   if (!state.map) return state.failures > 1 ? ["Can't load the map"] : ['Loading the map']
+  if (!state.map.all.length) return ['Nothing is on the map yet']
   const why = doubt()
   if (why === 'waiting') return ['Running the first checks']
   if (why) return ["Can't tell what's healthy"]
@@ -280,7 +284,7 @@ function headline() {
 function subline() {
   const why = doubt()
   if (why === 'unreachable') return `The map's server isn't answering. ${state.heard ? `It last answered ${ago(Date.now() - state.heard)}. ` : ''}Still trying.`
-  if (!state.map || why === 'waiting') return null
+  if (!state.map?.all.length || why === 'waiting') return null
   if (why === 'stale') return `The server answers, but it last checked anything ${ago(age())}.`
   const n = count(state.map.all)
   return `${Object.keys(STATES).filter((s) => n[s] && s !== 'down').map((s) => `${n[s]} ${STATES[s].count}`).join(', ')}. Checked ${ago(age())}.`
@@ -468,7 +472,7 @@ function panel(thing) {
     thing.isMachine && h('section', {}, h('h3', {}, 'On it'), h('ul.things', {}, thing.nodes.map((n) => h('li', {}, nameLink(n))))),
     lists.map(([title, items]) => items.length > 0 && h('section', { key: title }, h('h3', {}, title),
       h('ul.things', {}, items.map(([id, about]) => h('li', {}, nameLink(map.byId.get(id)), about && h('p', {}, about)))))),
-    !thing.isMachine && reached(thing),
+    reached(thing),
     thing.containers.length > 0 && h('section', {}, h('h3', {}, thing.containers.length > 1 ? 'Containers' : 'Container'), thing.containers.map(containerView)),
     !isDown && logs)
 }
@@ -476,14 +480,12 @@ function panel(thing) {
 function reached(thing) {
   const { map } = state
   const step = (id) => nameLink(map.byId.get(id))
-  if (thing.isOutside) {
-    const leads = map.links.filter((l) => l.kind === 'public' && l.from === thing.id)
-    return leads.length > 0 && h('section', {}, h('h3', {}, 'Way in to'), h('ul.things', {}, leads.map((l) => h('li', {}, step(l.to), l.about && h('p', {}, l.about)))))
-  }
+  const leads = map.links.filter((l) => l.kind === 'public' && l.from === thing.id)
   const ways = waysIn(thing.id)
-  return h('section', {}, h('h3', {}, 'From outside'), ways.length
+  return [leads.length > 0 && h('section', { key: 'leads' }, h('h3', {}, 'Way in to'), h('ul.things', {}, leads.map((l) => h('li', {}, step(l.to), l.about && h('p', {}, l.about))))),
+    (ways.length > 0 || !(thing.isOutside || thing.isMachine)) && h('section', { key: 'ways' }, h('h3', {}, 'From outside'), ways.length
     ? h('ul.ways', {}, ways.map((way) => h('li', {}, way.map((l) => [step(l.from), h('span.then', {}, ' to ')]), h('span', {}, thing.name), way.at(-1).about && h('p', {}, way.at(-1).about))))
-    : h('p', {}, "It can't be reached directly from outside."))
+    : h('p', {}, "It can't be reached directly from outside."))]
 }
 
 function containerView(c) {
@@ -511,6 +513,7 @@ function logsView(thing, isDown) {
 /* Rendering */
 
 function render() {
+  const focused = document.activeElement
   const sc = state.map && scene()
   const thing = state.map?.byId.get(state.view.selected)
   document.body.dataset.level = state.view.level
@@ -519,6 +522,8 @@ function render() {
   patch(document.getElementById('controls'), controls())
   patch(document.getElementById('map'), sc ? map(sc) : [])
   patch(document.getElementById('side'), side())
+  // Moving an element in the document takes focus off it.
+  if (focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true })
   document.title = [state.map && !doubt() && count(state.map.all).down ? `${count(state.map.all).down} down` : '', state.map?.title || 'Homelab map'].filter(Boolean).join(', ')
   drawLinks(sc ? sc.links : [])
   // Once per outage: when a thing comes back, forget that its lines were for the last one.
@@ -845,6 +850,8 @@ document.addEventListener('keydown', (e) => {
 })
 
 addEventListener('popstate', arrive)
+// Turning a phone moves the sheet, which can then cover what was chosen.
+matchMedia('(orientation: portrait)').addEventListener('change', () => requestAnimationFrame(() => boxOf(state.view.selected)?.scrollIntoView({ block: 'nearest', behavior: 'instant' })))
 document.addEventListener('visibilitychange', () => document.hidden ? clearTimeout(timer) : (render(), poll()))
 new ResizeObserver(() => drawLinks()).observe(document.getElementById('canvas'))
 setInterval(() => { if (!document.hidden) render() }, 5000) // keeps "checked 20 seconds ago" true

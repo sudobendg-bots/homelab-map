@@ -315,6 +315,45 @@ test('each outage, and each opening, gets fresh logs', async () => {
   assert.equal(asked(), 3)
 })
 
+test('following a link in the panel starts the next thing at its top', async () => {
+  for (const size of [{ width: 1440, height: 600 }, PHONE]) {
+    const { page, panel } = await open({ size, hash: '#sel=metrics' })
+    await panel.waitFor()
+    await page.evaluate(() => { document.getElementById('side').scrollTop = 9999 })
+    await panel.getByRole('link').last().click()
+    assert.equal(await page.evaluate(() => document.getElementById('side').scrollTop), 0)
+  }
+})
+
+test('focus stays put when a new round of checks moves things', async () => {
+  const { page, world, panel } = await open({ setup: (w) => { w.every = 1 } })
+  const link = page.locator('.headline').getByRole('link', { name: 'Pi-hole' })
+  await link.focus()
+  world.states.photos.state = 'up'
+  await page.getByText('1 down: Pi-hole').waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Pi-hole')
+  await page.goto(page.url() + '#sel=photos')
+  await panel.getByRole('button', { name: 'Show logs' }).focus()
+  world.states.photos.state = 'down'
+  await panel.getByText('Latest logs').waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.logs), 'photos')
+})
+
+test('long names fit a phone, and hide no links', async () => {
+  const long = 'an_unreasonably_long_name_for_a_container_or_machine'
+  const { page } = await open({ size: { width: 360, height: 640 }, hash: '#' + ALL, setup: (w) => {
+    w.map.title = w.map.machines[0].name = w.map.nodes.find((n) => n.id === 'photos').name = long
+  } })
+  await page.getByText('2 down').waitFor()
+  await noSideways(page)
+  assert.equal(await page.locator('.link').count(), 77)
+})
+
+test('an empty map says so', async () => {
+  const { page } = await open({ setup: (w) => { Object.assign(w.map, { machines: [], nodes: [], links: [] }); w.states = {} } })
+  await page.getByText('Nothing is on the map yet').waitFor()
+})
+
 test('on a phone nothing overflows, targets are big enough, and the panel is a sheet', async () => {
   const { page, panel, box } = await open({ size: PHONE, hash: '#level=1&' + ALL })
   const small = () => page.evaluate(() => [...document.querySelectorAll('button, a, label')]

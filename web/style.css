@@ -27,7 +27,7 @@
     --quiet: #a3afac;
     --rule: #3f4a48;
     --up: #4fc08a;
-    --down: #e2584a;
+    --down: #ee6f61;
     --on-down: #1a0503;
     --unknown: #98a4a1;
     --relies: #93a3a0;
@@ -61,6 +61,7 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 #top { min-height: 92px; }
 h1 { font-size: 15px; font-weight: 500; color: var(--quiet); }
 .headline { font-size: clamp(25px, 3vw, 34px); line-height: 1.2; font-weight: 650; letter-spacing: -.015em; text-wrap: balance; }
+h1, .headline, .place-name { overflow-wrap: anywhere; }
 .headline a { color: var(--down); }
 .sub { color: var(--quiet); }
 
@@ -87,7 +88,7 @@ h1 { font-size: 15px; font-weight: 500; color: var(--quiet); }
 .place[data-big] { grid-column: 1; grid-row: 1 / span var(--span); }
 .outside { margin-bottom: 24px; background: none; border: 1.5px solid var(--rule); }
 .place-name { font-size: 19px; line-height: 1.3; font-weight: 650; }
-.place-name button { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 8px; margin-left: -8px; border-radius: 6px; }
+.place-name button { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 9px; min-height: 32px; max-width: 100%; padding: 0 8px; margin-left: -8px; border-radius: 6px; }
 .place-name button[data-state=down] { background: var(--down); color: var(--on-down); }
 .place-name button[aria-expanded=true] { box-shadow: 0 0 0 2px var(--ink); }
 .outside .place-name { font-size: 15px; color: var(--quiet); }
@@ -113,7 +114,7 @@ h1 { font-size: 15px; font-weight: 500; color: var(--quiet); }
 .outside .box { background: none; box-shadow: inset 0 0 0 1.5px var(--rule); }
 .box[data-reachable] { box-shadow: 0 0 0 2.5px var(--public); }
 .box[aria-expanded=true] { box-shadow: 0 0 0 3px var(--ink); }
-.box[data-dim] { opacity: .32; }
+.box[data-dim] { opacity: .45; }
 .box:hover { box-shadow: 0 0 0 2px var(--quiet); }
 
 [data-level="3"] .groups { --cols: 3; }
@@ -230,7 +231,7 @@ h1 { font-size: 15px; font-weight: 500; color: var(--quiet); }
   [data-level="1"] .machines { gap: 124px 60px; }
   [data-level="1"] .outside { margin-bottom: 124px; }
   [data-level="1"] .place { padding: 0 60px 0 0; }
-  .headline a { display: inline-block; min-width: 44px; padding-block: 7px; margin-block: -7px; }
+  .headline a { display: inline-block; min-width: 44px; max-width: 100%; padding-block: 7px; margin-block: -7px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
