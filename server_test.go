@@ -44,7 +44,7 @@ links: [{from: visitors, to: films, kind: public, about: Watch.}]`, `{"container
   {"name": "films", "machine": "attic", "source": "s", "image": "films:1", "ports": ["8096"], "networks": ["n"], "storage": ["/srv/films"]},
   {"name": "films", "machine": "shed", "source": "s", "image": "films:2"}]}`)
 
-	sameJSON(t, get(t, newHandler(newChecker(m)), "/api/map").Body.String(), `{
+	sameJSON(t, get(t, newHandler(newChecker(m)), "/api/map").Body.String(), `{"version": "`+m.Version+`",
 "title": "Example",
 "machines": [{"id": "attic", "name": "Attic", "address": "192.0.2.10", "about": "Old."}, {"id": "shed", "name": "Shed", "address": "", "about": ""}],
 "nodes": [
@@ -58,7 +58,7 @@ links: [{from: visitors, to: films, kind: public, about: Watch.}]`, `{"container
 
 func TestMapWithoutFacts(t *testing.T) {
 	m := mustLoad(t, "machines: [{id: attic, name: Attic}]\nnodes: [{id: films, name: Films, on: attic, kind: service, containers: [films]}]", "")
-	sameJSON(t, get(t, newHandler(newChecker(m)), "/api/map").Body.String(), `{"title": "",
+	sameJSON(t, get(t, newHandler(newChecker(m)), "/api/map").Body.String(), `{"version": "`+m.Version+`","title": "",
 "machines": [{"id": "attic", "name": "Attic", "address": "", "about": ""}],
 "nodes": [{"id": "films", "name": "Films", "on": "attic", "kind": "service", "group": "", "about": "", "open": "", "off": "",
   "containers": [{"name": "films", "image": "", "ports": [], "networks": [], "storage": []}]}],

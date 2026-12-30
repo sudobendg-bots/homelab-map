@@ -20,6 +20,7 @@ function start(port = 0) {
     age: 4, // seconds since the last round of checks; null before the first
     broken: false, // hang up on every API call
     logsError: '',
+    replace: {}, // API path to a body to send in place of the usual one, as text
     asked: [], // API paths, in order
   }
   const server = http.createServer((req, res) => {
@@ -31,10 +32,11 @@ function start(port = 0) {
     if (url.pathname.startsWith('/api/')) {
       world.asked.push(url.pathname + url.search)
       if (world.broken) return req.socket.destroy()
+      if (url.pathname in world.replace) return res.end(world.replace[url.pathname])
       if (url.pathname === '/api/map') return json(200, world.map)
       if (url.pathname === '/api/health') {
         const at = world.age === null ? '' : new Date(Date.now() - world.age * 1000).toISOString()
-        return json(200, { at, every: world.every, states: world.age === null ? {} : world.states })
+        return json(200, { at, map: world.map.version, every: world.every, states: world.age === null ? {} : world.states })
       }
       if (url.pathname === '/api/logs') {
         const node = world.map.nodes.find((n) => n.id === url.searchParams.get('node'))

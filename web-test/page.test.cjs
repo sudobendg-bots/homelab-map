@@ -261,6 +261,60 @@ test('a map squeezed to nothing recovers', async () => {
   assert.equal(await count(), before)
 })
 
+test('an answer that is cut off is a failure, not good news', async () => {
+  const { page, world } = await open({ setup: (w) => { w.every = 1; w.replace['/api/map'] = '{"title": "My ho' } })
+  await page.getByText("Can't load the map").waitFor()
+  delete world.replace['/api/map']
+  await page.getByText('2 down: Immich, Pi-hole').waitFor({ timeout: 15000 })
+  world.replace['/api/logs'] = '{"lines": [{"at'
+  await page.locator('.headline').getByRole('link', { name: 'Immich' }).click()
+  await page.getByText("Can't get the logs: the answer was cut off.").waitFor()
+})
+
+test('health it cannot read is a failure, and polling carries on', async () => {
+  const { page, world } = await open({ setup: (w) => { w.every = 1 } })
+  await page.getByText('2 down').waitFor()
+  for (const bad of ['{"at": "garbage", "every": 1, "states": {}}', '{"at": "2020-01-01T00:00:00Z", "states": {}}']) {
+    world.replace['/api/health'] = bad
+    await page.getByText("Can't tell what's healthy").waitFor()
+    world.replace['/api/health'] = JSON.stringify({ at: new Date().toISOString(), map: 'one', every: 1, states: { photos: { state: 'down', checks: [null] } } })
+    await page.getByText('1 down: Immich').waitFor({ timeout: 15000 })
+  }
+})
+
+test('a server that comes back with another map shows it, even with the same things on it', async () => {
+  const { page, world, box } = await open({ setup: (w) => { w.every = 1 } })
+  await page.getByText('2 down').waitFor()
+  world.map.version = 'two'
+  world.map.nodes.find((n) => n.id === 'memos').off = ''
+  world.states.memos = { state: 'down', checks: [] }
+  await page.getByText('3 down').waitFor()
+  assert.match(await box('memos').textContent(), /Down/)
+})
+
+test('it does not reassure when nothing is known', async () => {
+  const { page } = await open({ setup: (w) => { for (const s of Object.values(w.states)) s.state = 'unknown' } })
+  await page.getByText("Can't tell what's healthy").waitFor()
+})
+
+test('each outage, and each opening, gets fresh logs', async () => {
+  const { page, world, panel } = await open({ setup: (w) => { w.every = 1 }, hash: '#sel=photos' })
+  const asked = () => world.asked.filter((p) => p.startsWith('/api/logs')).length
+  await panel.getByText('Latest logs').waitFor()
+  await page.waitForFunction(() => document.getElementById('log'))
+  assert.equal(asked(), 1)
+  world.states.photos.state = 'up'
+  await panel.getByText('Up', { exact: true }).first().waitFor()
+  world.states.photos.state = 'down'
+  await panel.getByText('Latest logs').waitFor()
+  await page.waitForTimeout(300)
+  assert.equal(asked(), 2)
+  await page.keyboard.press('Escape')
+  await page.locator('.headline').getByRole('link', { name: 'Immich' }).click()
+  await page.waitForTimeout(300)
+  assert.equal(asked(), 3)
+})
+
 test('on a phone nothing overflows, targets are big enough, and the panel is a sheet', async () => {
   const { page, panel, box } = await open({ size: PHONE, hash: '#level=1&' + ALL })
   const small = () => page.evaluate(() => [...document.querySelectorAll('button, a, label')]

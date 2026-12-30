@@ -41,6 +41,7 @@ type Status struct {
 type Health struct {
 	At     string            `json:"at"`
 	Every  int               `json:"every"`
+	Map    string            `json:"map"` // the Version of the map it's about
 	States map[string]Status `json:"states"`
 }
 
@@ -138,7 +139,7 @@ func (c *Checker) Round(ctx context.Context) {
 }
 
 func (c *Checker) health(at string, checks map[string][]Result) *Health {
-	h := &Health{At: at, Every: int(c.Every.Seconds()), States: map[string]Status{}}
+	h := &Health{At: at, Every: int(c.Every.Seconds()), Map: c.Map.Version, States: map[string]Status{}}
 	for _, machine := range c.Map.Machines {
 		h.States[machine.ID] = Status{overall(checks[machine.ID]), orEmpty(checks[machine.ID])}
 	}

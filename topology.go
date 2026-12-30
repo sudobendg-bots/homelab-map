@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,9 @@ const outside = "outside"
 
 // Map is what GET /api/map serves. Fields tagged `json:"-"` stay on the server.
 type Map struct {
+	// Version changes whenever anything else here does. Health repeats it, so an
+	// open page notices that the server has restarted with another map.
+	Version  string    `yaml:"-" json:"version"`
 	Title    string    `yaml:"title" json:"title"`
 	Machines []Machine `yaml:"machines" json:"machines"`
 	Nodes    []Node    `yaml:"nodes" json:"nodes"`
@@ -123,6 +127,11 @@ func loadMap(topologyFile, factsFile string) (*Map, error) {
 		return nil, errors.Join(found...)
 	}
 	m.fillLists()
+	contents, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	m.Version = fmt.Sprintf("%x", sha256.Sum256(contents))[:12]
 	return &m, nil
 }
 

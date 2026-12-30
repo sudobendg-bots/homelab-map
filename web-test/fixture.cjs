@@ -220,4 +220,4 @@ function logLines(node) {
   }))
 }
 
-module.exports = { map: { title: 'My homelab', machines, nodes, links }, states, logLines, MARKUP }
+module.exports = { map: { version: 'one', title: 'My homelab', machines, nodes, links }, states, logLines, MARKUP }

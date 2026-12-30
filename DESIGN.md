@@ -104,7 +104,7 @@ All read-only. Only `GET`.
 `GET /api/map`:
 
 ```json
-{"title": "My homelab",
+{"version": "3f9a1c0b2d4e", "title": "My homelab",
  "machines": [{"id": "atlas", "name": "Atlas", "address": "192.0.2.10", "about": "..."}],
  "nodes": [{"id": "photos", "name": "Photos", "on": "atlas", "kind": "service", "group": "Media",
             "about": "...", "open": "http://...", "off": "",
@@ -115,10 +115,12 @@ All read-only. Only `GET`.
 `GET /api/health` answers at once from the last round of checks. `at` is empty before the first round ends:
 
 ```json
-{"at": "2026-12-30T12:00:00Z", "every": 30,
+{"at": "2026-12-30T12:00:00Z", "every": 30, "map": "3f9a1c0b2d4e",
  "states": {"photos": {"state": "down", "checks": [
     {"what": "container photos_server", "state": "down", "detail": "not running"}]}}}
 ```
+
+`map` is the `version` of the map it's about. When it isn't the one the page has, the server has restarted with another map, and the page fetches it again.
 
 `states` has an entry for every machine and node, by id. Ids are unique across both.
 

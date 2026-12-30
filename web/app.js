@@ -64,6 +64,7 @@ function arrive() {
   const before = state.view
   state.view = readHash()
   const { selected, level, at } = state.view
+  if (selected !== before.selected) state.logs = null // opening a thing again should show its newest
   // Boxes for the outside world can come and go above: keep what was tapped where it was.
   const pivot = level === before.level && scrollY > 0 && boxOf(selected || before.selected)
   const was = pivot && pivot.getBoundingClientRect().top
@@ -97,7 +98,7 @@ function index(raw) {
   }
   const links = (raw.links || []).filter((l) => KINDS[l.kind] && byId.has(l.from) && byId.has(l.to))
   const all = [...byId.values()]
-  return { title: raw.title, byId, links, all, machines: all.filter((x) => x.isMachine), outside: all.filter((x) => x.isOutside) }
+  return { version: raw.version, title: raw.title, byId, links, all, machines: all.filter((x) => x.isMachine), outside: all.filter((x) => x.isOutside) }
 }
 
 // Every way from outside to a thing, as lists of links, outermost first.
@@ -152,8 +153,9 @@ function ago(ms) {
 
 async function get(path) {
   const res = await fetch(path, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error || `the server answered ${res.status}`)
+  const body = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(body?.error || `the server answered ${res.status}`)
+  if (!body) throw new Error('the answer was cut off')
   return { body, date: Date.parse(res.headers.get('Date')) || Date.now() }
 }
 
@@ -166,25 +168,34 @@ async function poll() {
   clearTimeout(timer)
   try {
     const { body, date } = await get('api/health')
-    // The map changes only when the server restarts, which shows up as a failed poll or different ids.
-    const ids = Object.keys(body.states || {})
-    const changed = state.map && ids.length && (ids.length !== state.map.byId.size || ids.some((id) => !state.map.byId.has(id)))
-    if (!state.map || state.failures || changed) state.map = index((await get('api/map')).body)
-    Object.assign(state, { health: body, skew: date - Date.now(), heard: Date.now(), failures: 0 })
+    const health = readHealth(body)
+    if (health.map !== state.map?.version) state.map = index((await get('api/map')).body)
+    Object.assign(state, { health, skew: date - Date.now(), heard: Date.now(), failures: 0 })
   } catch {
     state.failures++
   }
   polling = false
+  // Before drawing, so that nothing that goes wrong there can stop the polling.
+  // One failure can be a phone waking up, so try again quickly before saying anything.
+  const wait = state.failures === 1 ? 2 : state.failures ? 10 : state.health.at ? state.health.every : 2
+  if (!document.hidden) timer = setTimeout(poll, wait * 1000)
   const first = !document.getElementById('map').firstChild
   render()
   if (first && state.view.selected) boxOf(state.view.selected)?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
-  // One failure can be a phone waking up, so try again quickly before saying anything.
-  const wait = state.failures === 1 ? 2 : state.failures ? 10 : state.health.at ? state.health.every || 30 : 2
-  if (!document.hidden) timer = setTimeout(poll, wait * 1000)
+}
+
+// Checks an answer before anything trusts it: a time that can't be read would
+// never look old.
+function readHealth({ at, every, map, states }) {
+  if (typeof at !== 'string' || (at && isNaN(Date.parse(at))) || !(every > 0) || !states) throw new Error('that is not health')
+  for (const s of Object.values(states)) s.checks = (s.checks || []).filter(Boolean)
+  return { at, every, map, states }
 }
 
 async function loadLogs(id) {
-  const mine = state.logs = { node: id, loading: true, lines: state.logs?.node === id ? state.logs.lines : null }
+  // `outage` marks lines fetched for a thing that's down, see render().
+  const outage = stateOf(state.map.byId.get(id)) === 'down'
+  const mine = state.logs = { node: id, outage, loading: true, lines: state.logs?.node === id ? state.logs.lines : null }
   render()
   try {
     mine.lines = (await get('api/logs?node=' + encodeURIComponent(id))).body.lines || []
@@ -262,6 +273,7 @@ function headline() {
   const list = (bad) => bad.slice(0, 6).flatMap((t, i) => [i ? ', ' : ' ', h('a', { href: hrefTo(t.id), key: t.id }, t.name)])
   const down = named('down')
   if (down.length) return [`${down.length} down:`, ...list(down), down.length > 6 && ` and ${down.length - 6} more`]
+  if (!named('up').length) return ["Can't tell what's healthy"]
   return [named('unknown').length ? 'Nothing is down' : 'All is well']
 }
 
@@ -509,7 +521,10 @@ function render() {
   patch(document.getElementById('side'), side())
   document.title = [state.map && !doubt() && count(state.map.all).down ? `${count(state.map.all).down} down` : '', state.map?.title || 'Homelab map'].filter(Boolean).join(', ')
   drawLinks(sc ? sc.links : [])
-  if (thing?.containers.length && stateOf(thing) === 'down' && state.logs?.node !== thing.id) loadLogs(thing.id)
+  // Once per outage: when a thing comes back, forget that its lines were for the last one.
+  const isDown = thing && stateOf(thing) === 'down'
+  if (state.logs && !isDown) state.logs.outage = false
+  if (isDown && thing.containers.length && !(state.logs?.node === thing.id && state.logs.outage)) loadLogs(thing.id)
 }
 
 /* Drawing the links.
@@ -816,7 +831,7 @@ document.addEventListener('click', (e) => {
   if (d.zoom) go({ level: 2, at: d.zoom, selected: null, outside: state.view.outside || d.zoom === 'outside' })
   else if (d.box) go({ selected: d.box === state.view.selected ? null : d.box })
   else if (d.level) go({ level: +d.level, selected: +d.level === 1 ? null : state.view.selected })
-  else if (d.logs && !state.logs?.loading) loadLogs(d.logs)
+  else if (d.logs && !(state.logs?.loading && state.logs.node === d.logs)) loadLogs(d.logs)
   else if ('close' in d) go({ selected: null })
 })
 
