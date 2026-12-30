@@ -1,0 +1,9 @@
+{
+  "name": "Homelab map",
+  "short_name": "Homelab",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#eef0ef",
+  "theme_color": "#eef0ef",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
