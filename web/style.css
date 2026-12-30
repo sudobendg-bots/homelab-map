@@ -227,8 +227,8 @@ h1 { font-size: 15px; font-weight: 500; color: var(--quiet); }
   .strip { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .box .line { flex-wrap: nowrap; }
   .box .word { flex: none; padding: 0; }
-  [data-level="1"] .machines { gap: 84px 60px; }
-  [data-level="1"] .outside { margin-bottom: 84px; }
+  [data-level="1"] .machines { gap: 124px 60px; }
+  [data-level="1"] .outside { margin-bottom: 124px; }
   [data-level="1"] .place { padding: 0 60px 0 0; }
   .headline a { display: inline-block; min-width: 44px; padding-block: 7px; margin-block: -7px; }
 }

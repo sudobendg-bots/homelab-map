@@ -232,6 +232,21 @@ for (const [name, size] of [['laptop', LAPTOP], ['small laptop', { width: 1280, 
   })
 }
 
+for (const [name, size] of [['laptop', LAPTOP], ['phone', PHONE]]) {
+  test(`the labels between machines can all be read (${name})`, async () => {
+    const { page } = await open({ size, hash: '#level=1&' + ALL })
+    await page.locator('.count').first().waitFor({ state: 'attached' })
+    const hiddenLabels = await page.evaluate(() => {
+      const rect = (el) => el.getBoundingClientRect()
+      const labels = [...document.querySelectorAll('.count')]
+      const covers = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4
+      return labels.filter((l) => rect(l).left < 0 || rect(l).right > innerWidth ||
+        [...document.querySelectorAll('.box'), ...labels].some((o) => o !== l && covers(rect(l), rect(o)))).map((l) => l.textContent)
+    })
+    assert.deepEqual(hiddenLabels, [])
+  })
+}
+
 // A window being resized or minimised can leave the map with no width at all. That once hung the tab.
 test('a map squeezed to nothing recovers', async () => {
   const { page } = await open()

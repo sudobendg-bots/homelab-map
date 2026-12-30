@@ -565,7 +565,7 @@ function drawLinks(links = state.map ? scene().links : []) {
       const [kind, id] = target.split(' ')
       return [kind, `${n} ${KINDS[kind][n === 1 ? 'one' : 'many']} ${state.map.byId.get(id)?.name || 'outside'}`]
     })
-    const [x, y] = labelSpot(points, Math.max(...rows.map((r) => r[1].length)) * 8, rows.length * 20, taken)
+    const [x, y] = labelSpot(points, Math.max(...rows.map((r) => r[1].length)) * 8, rows.length * 20, taken, base.width)
     rows.forEach(([kind, text], i) => add('text', { class: 'count', x, y: y + (i - (rows.length - 1) / 2) * 20, 'data-kind': kind }, text))
   }
   svg.setAttribute('width', base.width)
@@ -793,10 +793,12 @@ function arrowHead(points) {
 }
 
 // Somewhere along the line where a label covers no box and no other label, on the longest stretch if it can.
-function labelSpot(points, width, height, taken) {
+function labelSpot(points, width, height, taken, room) {
   const length = ([a, b]) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])
   const stretches = points.slice(1).map((p, i) => [points[i], p]).sort((a, b) => length(b) - length(a))
-  const spots = stretches.flatMap(([a, b]) => [0.5, 0.35, 0.65, 0.2, 0.8].map((k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]))
+  const inside = (x) => Math.max(width / 2, Math.min(room - width / 2, x))
+  const along = Array.from({ length: 41 }, (_, i) => 0.5 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) / 42) // from the middle out
+  const spots = stretches.flatMap(([a, b]) => along.map((k) => [inside(a[0] + (b[0] - a[0]) * k), a[1] + (b[1] - a[1]) * k]))
   const around = ([x, y]) => ({ l: x - width / 2, r: x + width / 2, t: y - height / 2, b: y + height / 2 })
   const overlap = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t))
   const cost = (spot) => taken.reduce((sum, t) => sum + overlap(around(spot), t), 0)
