@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -54,6 +53,7 @@ type Checker struct {
 	Timeout time.Duration
 
 	last atomic.Pointer[Health]
+	hub  hubLog // only gather changes it, before a round's checks start
 }
 
 // atOnce is how many checks run side by side. Each https one costs a slow Pi
@@ -112,8 +112,8 @@ func (c *Checker) jobs() []job {
 
 // Round runs every check once and publishes the outcome.
 func (c *Checker) Round(ctx context.Context) {
-	facts := c.gather(ctx)
 	jobs := c.jobs()
+	facts := c.gather(ctx, slices.ContainsFunc(jobs, func(j job) bool { return j.check.Agent != "" }))
 	results := make([]Result, len(jobs))
 	slots := make(chan struct{}, atOnce)
 	var wg sync.WaitGroup
@@ -163,23 +163,24 @@ func overall(results []Result) State {
 }
 
 // evidence is what's fetched once at the start of a round: from Prometheus,
-// by host and name, and when the agent hub last started, from Loki.
+// by host and name. What the agent hub's log says is kept in Checker.hub.
 type evidence struct {
 	containers, units       map[string]map[string]bool
 	containersErr, unitsErr error
-	hubStarted              int64
 	hubErr                  error
 }
 
 // gather asks once for the whole round, not once per check.
-func (c *Checker) gather(ctx context.Context) evidence {
+func (c *Checker) gather(ctx context.Context, agents bool) evidence {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	var e evidence
 	var wg sync.WaitGroup
 	wg.Go(func() { e.containers, e.containersErr = c.Prom.containers(ctx) })
 	wg.Go(func() { e.units, e.unitsErr = c.Prom.units(ctx) })
-	wg.Go(func() { e.hubStarted, e.hubErr = c.Loki.hubStarted(ctx, c.Hub) })
+	if agents {
+		wg.Go(func() { e.hubErr = c.hub.update(ctx, c.Loki, c.Hub) })
+	}
 	wg.Wait()
 	return e
 }
@@ -196,7 +197,7 @@ func (c *Checker) run(ctx context.Context, j job, e evidence) Result {
 		state, detail = e.unit(j.host, j.check.Unit)
 	case j.check.Agent != "":
 		what = "agent " + j.check.Agent
-		state, detail = c.checkAgent(ctx, j.check.Agent, e)
+		state, detail = c.checkAgent(j.check.Agent, e)
 	case j.check.HTTP != "":
 		what = "http " + j.check.HTTP
 		state, detail = checkHTTP(ctx, j.check)
@@ -236,11 +237,11 @@ func (e evidence) unit(host, name string) (State, string) {
 	return Down, "not active"
 }
 
-func (c *Checker) checkAgent(ctx context.Context, agent string, e evidence) (State, string) {
-	connected, known, err := c.Loki.agentConnected(ctx, c.Hub, agent, e.hubStarted)
-	switch err := cmp.Or(e.hubErr, err); {
-	case err != nil:
-		return Unknown, "Loki: " + explain(err)
+func (c *Checker) checkAgent(agent string, e evidence) (State, string) {
+	connected, known := c.hub.connected(agent)
+	switch {
+	case e.hubErr != nil:
+		return Unknown, "Loki: " + explain(e.hubErr)
 	case !known:
 		return Unknown, "never seen in the hub's log"
 	case connected:

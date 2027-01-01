@@ -92,7 +92,7 @@ A check is `down` only on evidence. If the source of the evidence is missing (Pr
 
 - **container**: the names in `container_last_seen{name!=""}`, by the `host` label. No named containers at all for that host: `unknown`. Some, but not this one: `down`.
 - **unit**: `node_systemd_unit_state{state="active"}`, by `host` and `name`. The series is missing: `unknown`. Otherwise 1 is up and 0 is down.
-- **agent**: the newest `connected` or `disconnected` event for that agent in the hub's log. None: `unknown`. A hub that stops doesn't log its agents leaving, so an agent that hasn't connected since the hub last started (`... listening on ...` in its log) is `down`.
+- **agent**: read from Loki once per round for all agents, going back 30 days the first time and a few minutes after that, as Loki logs every query. The newest `connected` or `disconnected` event for that agent in the hub's log. None: `unknown`. A hub that stops doesn't log its agents leaving, so an agent that hasn't connected since the hub last started (`... listening on ...` in its log) is `down`.
 - **http, tcp**: a refusal, timeout or unexpected status is `down`. A name server that doesn't answer is `unknown`, as that says nothing about the target.
 
 The `host` label is the machine's `id`. Outside nodes with no checks are `unknown`, and the page shows them without a state.

@@ -189,6 +189,78 @@ func TestAgentStates(t *testing.T) {
 	}
 }
 
+// Loki logs every query, and a long one many times over, so asking for the
+// whole past every round once filled its disk.
+func TestLokiIsAskedForThePastOnlyOnce(t *testing.T) {
+	event := func(at time.Time, kind string) entry {
+		return entry{at, "agent-hub", fmt.Sprintf(`{"kind":%q,"from":"gardener"}`, kind)}
+	}
+	log := []entry{event(time.Now().Add(-48*time.Hour), "connected")}
+	var ranges []time.Duration
+	broken := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		number := func(name string) int64 { n, _ := strconv.ParseInt(r.URL.Query().Get(name), 10, 64); return n }
+		ranges = append(ranges, time.Duration(number("end")-number("start")))
+		if broken {
+			w.WriteHeader(500)
+			return
+		}
+		values := [][]string{}
+		for _, e := range log {
+			if at := e.at.UnixNano(); at >= number("start") {
+				values = append(values, []string{strconv.FormatInt(at, 10), e.text})
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"result": []any{map[string]any{"values": values}}}})
+	}))
+	defer server.Close()
+
+	// Several agents, as each used to have a query of its own.
+	c := newChecker(nodeWith(t, "checks: [{agent: gardener}, {agent: librarian}, {agent: cook}]"))
+	c.Loki = Loki(server.URL)
+	round := func(want State) {
+		t.Helper()
+		ranges = nil
+		if got := health(t, c).States["it"].Checks[0]; got.State != want {
+			t.Errorf("got %+v, want %s", got, want)
+		}
+		if len(ranges) != 1 {
+			t.Errorf("asked %d times in a round, want once", len(ranges))
+		}
+	}
+	broken = true
+	round(Unknown)
+	broken = false
+	round(Up)
+	if ranges[0] < 48*time.Hour {
+		t.Errorf("first looked back %s, want far enough to see the agent", ranges[0])
+	}
+	round(Up)
+	if ranges[0] > 10*time.Minute {
+		t.Errorf("then looked back %s, want minutes", ranges[0])
+	}
+	log = append(log, event(time.Now().Add(-time.Minute), "disconnected")) // reached Loki late
+	round(Down)
+	broken = true
+	round(Unknown)
+	broken = false
+	round(Down)
+	log = append(log, event(time.Now(), "connected"))
+	round(Up)
+	log = append(log, entry{time.Now(), "agent-hub", "agent-hub listening on :8790"})
+	round(Down)
+}
+
+func TestLokiIsLeftAloneWithNoAgents(t *testing.T) {
+	c := newChecker(nodeWith(t, "containers: [films]"))
+	loki, asked := fakeLoki(t)
+	c.Loki = loki
+	health(t, c)
+	if asked.Load() != nil {
+		t.Error("asked Loki, though no check needs it")
+	}
+}
+
 func TestConnectionStates(t *testing.T) {
 	answer := func(status int) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
