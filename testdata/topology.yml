@@ -1,0 +1,171 @@
+# An invented homelab, for trying the map out and for the tests.
+title: Example homelab
+machines:
+  - id: attic
+    name: Attic
+    address: 192.0.2.10
+    about: Old desktop. Runs nearly everything.
+    checks:
+      - reach: 192.0.2.10:22
+  - id: hallway
+    name: Hallway
+    address: 192.0.2.20
+    about: Raspberry Pi. The house's DNS and the way in from outside.
+    checks:
+      - reach: 192.0.2.20:22
+  - id: shed
+    name: Shed
+    address: 192.0.2.30
+    about: Raspberry Pi. Watches the garden.
+    checks:
+      - reach: 192.0.2.30:22
+
+nodes:
+  - id: photos
+    name: Photos
+    on: attic
+    kind: service
+    group: Media
+    about: Everyone's photos, backed up from their phones.
+    open: http://192.0.2.10:2283/
+    containers: [photos_server, photos_database, photos_cache]
+    checks:
+      - http: http://192.0.2.10:2283/ping
+        ok: [200]
+  - id: films
+    name: Films
+    on: attic
+    kind: service
+    group: Media
+    about: Plays films on the TV.
+    open: http://192.0.2.10:8096/
+    containers: [films]
+    checks:
+      - http: http://192.0.2.10:8096/health
+  - id: downloads
+    name: Downloads
+    on: attic
+    kind: service
+    group: Media
+    about: Fetches Linux images.
+    open: http://192.0.2.10:8080/
+    containers: [downloads]
+  - id: vpn
+    name: VPN client
+    on: attic
+    kind: service
+    group: Media
+    about: Hides where the downloads come from.
+    containers: [vpn]
+  - id: recipes
+    name: Recipes
+    on: attic
+    kind: service
+    group: Household
+    about: The family cookbook.
+    containers: [recipes]
+    off: Stopped since spring. Nobody cooked from it.
+  - id: dashboards
+    name: Dashboards
+    on: attic
+    kind: service
+    group: Watching
+    about: Graphs of every machine.
+    open: https://192.0.2.10:3000/
+    containers: [grafana, prometheus, loki]
+    checks:
+      - http: https://192.0.2.10:3000/api/health
+        insecure: true
+  - id: hub
+    name: Agent hub
+    on: attic
+    kind: service
+    group: Agents
+    about: Carries messages between the agents.
+    containers: [agent-hub]
+  - id: gardener
+    name: Gardener
+    on: attic
+    kind: agent
+    group: Agents
+    about: Decides when to water.
+    containers: [agent-gardener]
+    checks:
+      - agent: gardener
+  - id: librarian
+    name: Librarian
+    on: attic
+    kind: agent
+    group: Agents
+    about: Tidies the photos and films.
+    containers: [agent-librarian]
+    checks:
+      - agent: librarian
+  - id: dns
+    name: DNS
+    on: hallway
+    kind: service
+    group: Network
+    about: Looks up names for the whole house, and blocks adverts.
+    open: http://192.0.2.20/admin/
+    containers: [dns]
+    checks:
+      - tcp: 192.0.2.20:53
+  - id: tunnel
+    name: Tunnel
+    on: hallway
+    kind: service
+    group: Network
+    about: Lets the website be seen without opening the router.
+    checks:
+      - unit: tunnel.service
+  - id: website
+    name: Website
+    on: hallway
+    kind: service
+    group: Public
+    about: The family's website.
+    open: https://www.example.com/
+    containers: [website]
+    checks:
+      - http: https://www.example.com/
+  - id: soil
+    name: Soil sensors
+    on: shed
+    kind: service
+    group: Garden
+    about: Measures how dry the beds are.
+    containers: [soil]
+  - id: visitors
+    name: Visitors
+    on: outside
+    kind: outside
+    about: Anyone on the internet.
+  - id: edge
+    name: Tunnel provider
+    on: outside
+    kind: outside
+    about: Takes in visitors and passes them down the tunnel.
+  - id: weather
+    name: Weather forecast
+    on: outside
+    kind: outside
+    about: Says whether rain is coming.
+    checks:
+      - http: https://weather.example.com/
+
+links:
+  - {from: visitors, to: edge, kind: public, about: Open the website.}
+  - {from: edge, to: tunnel, kind: public, about: Passes them down the tunnel.}
+  - {from: tunnel, to: website, kind: public, about: Hands them to the web server.}
+  - {from: downloads, to: vpn, kind: relies, about: Sends all its traffic through it.}
+  - {from: films, to: downloads, kind: talks, about: Shows what has arrived.}
+  - {from: tunnel, to: dns, kind: relies, about: Looks up the provider's address.}
+  - {from: gardener, to: hub, kind: relies, about: Gets its messages there.}
+  - {from: librarian, to: hub, kind: relies, about: Gets its messages there.}
+  - {from: gardener, to: soil, kind: relies, about: Reads how dry the beds are.}
+  - {from: gardener, to: weather, kind: talks, about: Skips watering before rain.}
+  - {from: librarian, to: photos, kind: talks, about: Sorts new photos into albums.}
+  - {from: librarian, to: films, kind: talks, about: Fixes titles.}
+  - {from: dashboards, to: hallway, kind: talks, about: Collects its measurements.}
+  - {from: dashboards, to: shed, kind: talks, about: Collects its measurements.}

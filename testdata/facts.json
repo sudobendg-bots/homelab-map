@@ -1,0 +1,20 @@
+{"containers": [
+  {"name": "photos_server", "machine": "attic", "source": "attic/photos/compose.yml", "image": "registry.example.com/photos:2.4.1", "ports": ["2283"], "networks": ["photos_default"], "storage": ["/srv/photos"]},
+  {"name": "photos_database", "machine": "attic", "source": "attic/photos/compose.yml", "image": "registry.example.com/postgres:17.2", "ports": [], "networks": ["photos_default"], "storage": ["/srv/photos-db"]},
+  {"name": "photos_cache", "machine": "attic", "source": "attic/photos/compose.yml", "image": "registry.example.com/valkey:8.1", "ports": [], "networks": ["photos_default"], "storage": []},
+  {"name": "films", "machine": "attic", "source": "attic/films/compose.yml", "image": "registry.example.com/films:10.10.3", "ports": ["8096"], "networks": ["films_default"], "storage": ["/srv/films", "/media/films"]},
+  {"name": "downloads", "machine": "attic", "source": "attic/service:vpn/compose.yml", "image": "registry.example.com/downloads:5.0.3", "ports": [], "networks": ["service:vpn"], "storage": ["/media/incoming"]},
+  {"name": "vpn", "machine": "attic", "source": "attic/downloads/compose.yml", "image": "registry.example.com/vpn:3.40", "ports": ["8080"], "networks": ["downloads_default"], "storage": []},
+  {"name": "recipes", "machine": "attic", "source": "attic/recipes/compose.yml", "image": "registry.example.com/recipes:1.9", "ports": ["9925"], "networks": ["recipes_default"], "storage": ["/srv/recipes"]},
+  {"name": "grafana", "machine": "attic", "source": "attic/monitoring/compose.yml", "image": "registry.example.com/grafana:12.3", "ports": ["3000"], "networks": ["monitoring_default"], "storage": ["grafana_data"]},
+  {"name": "prometheus", "machine": "attic", "source": "attic/monitoring/compose.yml", "image": "registry.example.com/prometheus:3.8", "ports": ["9090"], "networks": ["monitoring_default"], "storage": ["/srv/prometheus"]},
+  {"name": "loki", "machine": "attic", "source": "attic/monitoring/compose.yml", "image": "registry.example.com/loki:3.6", "ports": ["3100"], "networks": ["monitoring_default"], "storage": ["/srv/loki"]},
+  {"name": "agent-hub", "machine": "attic", "source": "attic/agents/compose.yml", "image": "registry.example.com/agent:1.2", "ports": [], "networks": ["agents"], "storage": []},
+  {"name": "agent-gardener", "machine": "attic", "source": "attic/agents/compose.yml", "image": "registry.example.com/agent:1.2", "ports": [], "networks": ["agents"], "storage": ["/srv/agents/gardener"]},
+  {"name": "agent-librarian", "machine": "attic", "source": "attic/agents/compose.yml", "image": "registry.example.com/agent:1.2", "ports": [], "networks": ["agents"], "storage": ["/srv/agents/librarian"]},
+  {"name": "node-exporter", "machine": "attic", "source": "attic/host/compose.yml", "image": "registry.example.com/node-exporter:1.10", "ports": [], "networks": ["host"], "storage": []},
+  {"name": "dns", "machine": "hallway", "source": "hallway/dns/compose.yml", "image": "registry.example.com/dns:2026.11", "ports": ["53", "53/udp", "80"], "networks": ["dns_default"], "storage": ["/srv/dns"]},
+  {"name": "website", "machine": "hallway", "source": "hallway/website/compose.yml", "image": "registry.example.com/website:14", "ports": ["8081"], "networks": ["website_default"], "storage": []},
+  {"name": "node-exporter", "machine": "hallway", "source": "hallway/host/compose.yml", "image": "registry.example.com/node-exporter:1.10", "ports": [], "networks": ["host"], "storage": []},
+  {"name": "soil", "machine": "shed", "source": "shed/soil/compose.yml", "image": "registry.example.com/soil:0.7", "ports": ["9400"], "networks": ["soil_default"], "storage": ["/srv/soil"]}
+]}
